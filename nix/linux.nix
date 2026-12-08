@@ -30,6 +30,14 @@ let
   }).overrideAttrs (_old: {
     version = seadriveVersion;
     src = seadriveGuiSrc;
+    # nixpkgs' postPatch also rewrites `TARGET_LINK_LIBRARIES(seadrive-gui
+    # PRIVATE Qt6::DBus)`; upstream made that same change in v3.0.28, so its
+    # --replace-fail no longer matches. Keep only the cmake_minimum bump.
+    postPatch = ''
+      substituteInPlace CMakeLists.txt --replace-fail \
+        'CMAKE_MINIMUM_REQUIRED(VERSION 2.8.9)' \
+        'CMAKE_MINIMUM_REQUIRED(VERSION 3.10)'
+    '';
   });
 
   # ── Shared helpers ───────────────────────────────────────────────────────────
