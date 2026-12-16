@@ -59,8 +59,8 @@
         seadroid = {
           owner = "haiwen";
           repo = "seadroid";
-          rev = "v4.0.16";
-          hash = "sha256-6OiUwvbBRS3vOWiRW2xkGshoEfGp0C5QFDYpqiSlN9M=";
+          rev = "v4.0.17";
+          hash = "sha256-GMC3leisN3qDet/WvoGJH/nmyz36luh3ejCbRH+Yrgk=";
         };
       };
 
