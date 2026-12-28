@@ -53,8 +53,8 @@
         seadrive-gui = {
           owner = "haiwen";
           repo = "seadrive-gui";
-          rev = "v3.0.28";
-          hash = "sha256-qA4Cx6FcoCs8Y1i22/CBzRSu9rUwudRgIZg9Y2DBvwU=";
+          rev = "v3.0.29";
+          hash = "sha256-9beuGtHsQlmDFbJKy+Fa2BecDlroSGb8FnmPGHEkeks=";
         };
         seadroid = {
           owner = "haiwen";
