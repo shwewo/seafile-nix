@@ -10,10 +10,12 @@ Every push to `main` that changes a build input (`flake.nix`, `flake.lock`, `nix
 
 | CI job | Runner | Artifact |
 |---|---|---|
-| `appimage` (matrix) | `ubuntu-latest` | `seafile-*-x86_64.AppImage`, `seadrive-*-x86_64.AppImage` |
-| `appimage` (matrix) | `ubuntu-24.04-arm` | `seafile-*-aarch64.AppImage`, `seadrive-*-aarch64.AppImage` |
+| `appimage` (matrix) | `ubuntu-latest` | `seafile-*-x86_64.AppImage` |
+| `appimage` (matrix) | `ubuntu-24.04-arm` | `seafile-*-aarch64.AppImage` |
 | `pkg` | `macos-latest` (Apple Silicon) | `seafile-*-aarch64.pkg` |
 | `android` | `ubuntu-latest` | `seadroid-*.apk` (release-signed only — see [Android](#android)) |
+
+SeaDrive is still supported here, but its AppImage builds and automatic update checks are paused (commented out in `build.yml` and `scripts/weekly-bump.sh`). Until they are back, build it with `nix build .#seadrive-appimage`.
 
 Each row is a genuinely different build (different OS, different toolchain) — none of these are aliases or duplicates of each other, unlike the old `seafile-pkg` / `seafile-pkg-aarch64` naming this replaced. There is exactly one macOS artifact (a `.pkg` installer, Apple Silicon only — no Intel/x86_64-darwin build exists) and exactly one Android artifact (aarch64 Android, release-signed).
 
@@ -24,7 +26,7 @@ The release is always titled plain "Seafile" — no version in the title, just i
 Prebuilt, no Nix needed — grab an asset from the [releases page](../../releases):
 
 ```
-chmod +x seafile-*.AppImage && ./seafile-*.AppImage    # or seadrive-*.AppImage
+chmod +x seafile-*.AppImage && ./seafile-*.AppImage
 sudo installer -pkg seafile-*.pkg -target /            # macOS
 adb install seadroid-*.apk                             # or copy the APK to the device
 ```

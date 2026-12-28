@@ -10,6 +10,9 @@ support lives.
   the `versions` block of `flake.nix` (the only place versions live).
 - Each component gets exactly one patch, `nix/patches/<name>-mtls.patch`, applied with
   `pkgs.applyPatches` (`nix/default.nix`). It contains **only** the mTLS change.
+- One deliberate exception: `nix/patches/seafile-client-visible-errors.patch` makes the applet
+  show daemon crashes and sync errors (`extraPatches` in `nix/default.nix`). It is optional: if
+  it blocks a bump, remove it from `extraPatches` and bump anyway.
 - Version strings come from the pinned tag (`versionOf` in `nix/default.nix`).
 - The old `shwewo/*` forks are retired. Never add them back as inputs.
 
@@ -42,6 +45,9 @@ MAINTAINING.md            # how to bump without being a C expert; test checklist
   the lws context on every reconnect (`reset_lws_context`). The patch only adds the client
   cert. The PKCS#12 `SSL_CTX` it passes as `provided_client_ssl_ctx` is not freed by lws, so
   `reset_lws_context` frees it after destroying the old context.
+- `nix/components.nix` patches libwebsockets for both daemons: 4.5.3-4.5.8 shut OpenSSL down
+  process-wide on every notification reconnect, which stops syncing and crashes the daemon.
+  Drop it once nixpkgs has libwebsockets >= 5.0.0.
 
 ## Android
 

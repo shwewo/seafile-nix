@@ -1,0 +1,517 @@
+diff --git a/Info.plist b/Info.plist
+index ec1402b..a4519aa 100644
+--- a/Info.plist
++++ b/Info.plist
+@@ -46,6 +46,9 @@
+ 	<string>Copyright © 2014 海文互知. All rights reserved.</string>
+ 	<key>NSPrincipalClass</key>
+ 	<string>NSApplication</string>
++	<!-- Alerts stay on screen until dismissed; the user can change it in System Settings -->
++	<key>NSUserNotificationAlertStyle</key>
++	<string>alert</string>
+ 	<key>NSHighResolutionCapable</key>
+ 	<string>True</string>
+ 	<key>NSSupportsAutomaticGraphicsSwitching</key>
+diff --git a/src/daemon-mgr.cpp b/src/daemon-mgr.cpp
+index 8888fbd..5935f04 100644
+--- a/src/daemon-mgr.cpp
++++ b/src/daemon-mgr.cpp
+@@ -1,6 +1,7 @@
+ #include <glib-object.h>
+ #include <cstdio>
+ #include <cstdlib>
++#include <QDateTime>
+ #include <QTimer>
+ #include <QStringList>
+ #include <QString>
+@@ -13,6 +14,7 @@
+ #include "configurator.h"
+ #include "seafile-applet.h"
+ #include "rpc/rpc-client.h"
++#include "ui/tray-icon.h"
+ #include "daemon-mgr.h"
+ 
+ namespace {
+@@ -23,6 +25,12 @@ const int kMaxDaemonReadyCheck = 15;
+ const int kDaemonRestartIntervalMSecs = 2000;
+ const int kDaemonRestartMaxRetries = 10;
+ 
++// How long a crash is shown to the user. It has to be well above the time a
++// crash-looping daemon can survive (10+ minutes has been seen), otherwise it
++// looks healthy between two crashes.
++const qint64 kRecentCrashMSecs = 60 * 60 * 1000;
++const int kRepeatedCrashThreshold = 3;
++
+ #if defined(Q_OS_WIN32)
+ const char *kSeafileDaemonExecutable = "seaf-daemon.exe";
+ #else
+@@ -77,6 +85,7 @@ DaemonManager::DaemonManager()
+     current_state_ = DAEMON_INIT;
+     first_start_ = true;
+     restart_retried_ = 0;
++    last_crash_notice_ = 0;
+ 
+     conn_daemon_timer_ = new QTimer(this);
+     connect(conn_daemon_timer_, SIGNAL(timeout()), this, SLOT(checkDaemonReady()));
+@@ -168,6 +177,10 @@ void DaemonManager::onDaemonFinished(int exit_code, QProcess::ExitStatus exit_st
+                  : "exited normally",
+              exit_code);
+ 
++    if (current_state_ != SEAFILE_EXITING &&
++        (exit_status == QProcess::CrashExit || exit_code != 0)) {
++        onDaemonCrashed(exit_code, exit_status);
++    }
+ 
+     if (current_state_ == DAEMON_CONNECTING) {
+         conn_daemon_timer_->stop();
+@@ -179,6 +192,67 @@ void DaemonManager::onDaemonFinished(int exit_code, QProcess::ExitStatus exit_st
+     }
+ }
+ 
++int DaemonManager::recentCrashCount() const
++{
++    const qint64 since = QDateTime::currentMSecsSinceEpoch() - kRecentCrashMSecs;
++    int count = 0;
++    for (qint64 time : crashes_) {
++        if (time > since) {
++            count++;
++        }
++    }
++    return count;
++}
++
++QString DaemonManager::problem() const
++{
++    const int count = recentCrashCount();
++    if (count > 0) {
++        const QString last = QDateTime::fromMSecsSinceEpoch(crashes_.last()).toString("HH:mm");
++        return count == 1
++            ? tr("Sync process crashed at %1").arg(last)
++            : tr("Sync process crashed %1 times in the last hour, last at %2").arg(count).arg(last);
++    }
++    if (current_state_ != DAEMON_CONNECTED) {
++        return tr("Sync process is not running");
++    }
++    return QString();
++}
++
++// The daemon can't report its own crash as a sync error, so tell the user here.
++void DaemonManager::onDaemonCrashed(int exit_code, QProcess::ExitStatus exit_status)
++{
++    const qint64 now = QDateTime::currentMSecsSinceEpoch();
++    while (!crashes_.isEmpty() && now - crashes_.first() >= kRecentCrashMSecs) {
++        crashes_.removeFirst();
++    }
++    crashes_.append(now);
++
++    // Notify on the first crash, when it turns out to be repeated, and then
++    // at most once per kRecentCrashMSecs.
++    const int count = crashes_.size();
++    if (count != 1 && count != kRepeatedCrashThreshold &&
++        now - last_crash_notice_ < kRecentCrashMSecs) {
++        return;
++    }
++    last_crash_notice_ = now;
++
++    QString reason = tr("exit code %1").arg(exit_code);
++#if !defined(Q_OS_WIN32)
++    // On Unix, QProcess reports the signal number as the exit code of a crash.
++    if (exit_status == QProcess::CrashExit) {
++        reason = tr("signal %1").arg(exit_code);
++    }
++#endif
++
++    const QString msg = count >= kRepeatedCrashThreshold
++        ? tr("The sync process keeps crashing (%1 times in the last hour, %2). "
++             "Your files may not be syncing.").arg(count).arg(reason)
++        : tr("The sync process crashed (%1) and is being restarted.").arg(reason);
++    seafApplet->trayIcon()->showMessage(getBrand(), msg, QString(), QString(),
++                                        QString(), QSystemTrayIcon::Critical);
++}
++
+ void DaemonManager::stopDaemon()
+ {
+     conn_daemon_timer_->stop();
+diff --git a/src/daemon-mgr.h b/src/daemon-mgr.h
+index 310987e..cfe98e3 100644
+--- a/src/daemon-mgr.h
++++ b/src/daemon-mgr.h
+@@ -1,6 +1,7 @@
+ #ifndef SEAFILE_CLIENT_DAEMON_MANAGER_H
+ #define SEAFILE_CLIENT_DAEMON_MANAGER_H
+ 
++#include <QList>
+ #include <QObject>
+ #include <QProcess>
+ 
+@@ -17,6 +18,10 @@ public:
+     ~DaemonManager();
+     void startSeafileDaemon();
+ 
++    // What is wrong with the daemon, for showing to the user. Empty if it is
++    // running and has not crashed recently.
++    QString problem() const;
++
+ signals:
+     void daemonStarted();
+ 
+@@ -36,6 +41,8 @@ private:
+     void stopDaemon();
+     void scheduleRestartDaemon();
+     void transitionState(int new_state);
++    int recentCrashCount() const;
++    void onDaemonCrashed(int exit_code, QProcess::ExitStatus exit_status);
+ 
+     QProcess *seaf_daemon_;
+     QTimer *conn_daemon_timer_;
+@@ -44,6 +51,9 @@ private:
+     // Used to decide whether to emit daemonStarted or daemonRestarted
+     bool first_start_;
+     int restart_retried_;
++    // Times (msecs since epoch) of recent abnormal exits, oldest first
++    QList<qint64> crashes_;
++    qint64 last_crash_notice_;
+ };
+ 
+ #endif // SEAFILE_CLIENT_DAEMON_MANAGER_H
+diff --git a/src/ui/repo-item-delegate.cpp b/src/ui/repo-item-delegate.cpp
+index d2744fc..f465bde 100644
+--- a/src/ui/repo-item-delegate.cpp
++++ b/src/ui/repo-item-delegate.cpp
+@@ -64,6 +64,7 @@ const char *kRepoNameColor = "#141414";
+ const char *kRepoNameColorHighlighted = "#544D49";
+ const char *kTimestampColor = "#AAAAAA";
+ const char *kTimestampColorHighlighted = "#9D9B9A";
++const char *kSyncErrorColor = "#E5281F";
+ const int kRepoNameFontSize = 14;
+ //const int kTimestampFontSize = 12;
+ const int kRepoDescriptionFontSizeAlpha = 10;
+@@ -247,6 +248,7 @@ void RepoItemDelegate::paintRepoItem(QPainter *painter,
+ 
+     // Paint repo description
+     QString description;
++    bool is_error = false;
+     const LocalRepo& r = item->localRepo();
+     int repo_err_id = LastSyncError::instance()->getRepoSyncError(r.id);
+     if (r.isValid()) {
+@@ -260,14 +262,17 @@ void RepoItemDelegate::paintRepoItem(QPainter *painter,
+             }
+         } else if (r.sync_state == LocalRepo::SYNC_STATE_ERROR) {
+             description = r.getErrorString();
++            is_error = true;
+         } else if (r.sync_state == LocalRepo::SYNC_STATE_DONE && repo_err_id >= 0) {
+             description = translateFileSyncErrorCode(repo_err_id);
++            is_error = true;
+         }
+     } else {
+         const CloneTask& task = item->cloneTask();
+         if (task.isValid() && task.isDisplayable()) {
+             if (task.error_str.length() > 0) {
+                 description = task.error_str;
++                is_error = true;
+             } else {
+                 description = task.state_str;
+             }
+@@ -282,7 +287,8 @@ void RepoItemDelegate::paintRepoItem(QPainter *painter,
+     int repo_desc_height = ::textHeightInFont(description, changeFontSize(painter->font(), kRepoDescriptionFontSizeAlpha));
+     QRect repo_desc_rect(repo_desc_pos, QSize(repo_name_width, repo_desc_height));
+     painter->setFont(changeFontSize(painter->font(), kRepoDescriptionFontSizeAlpha));
+-    painter->setPen(QColor(selected ? kTimestampColorHighlighted : kTimestampColor));
++    painter->setPen(QColor(is_error ? kSyncErrorColor
++                                    : selected ? kTimestampColorHighlighted : kTimestampColor));
+     painter->drawText(repo_desc_rect,
+                       Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                       fitTextToWidth(description, painter->font(), repo_name_width),
+@@ -328,6 +334,12 @@ void RepoItemDelegate::paintRepoItem(QPainter *painter,
+     QRect status_icon_rect(status_icon_pos, QSize(kRepoStatusIconWidthAlpha, kRepoStatusIconHeightAlpha));
+ 
+     QPixmap status_icon_pixmap = getSyncStatusIcon(item, repo_err_id).pixmap(status_icon_rect.size());
++    if (is_error && r.isValid() && seafApplet->settingsManager()->autoSync()) {
++        // The "!" icon is a pale orange, make it red
++        QPainter icon_painter(&status_icon_pixmap);
++        icon_painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
++        icon_painter.fillRect(status_icon_pixmap.rect(), QColor(kSyncErrorColor));
++    }
+ 
+     painter->save();
+     painter->drawPixmap(status_icon_rect, status_icon_pixmap);
+diff --git a/src/ui/tray-icon.cpp b/src/ui/tray-icon.cpp
+index 018ebf0..565cfc3 100644
+--- a/src/ui/tray-icon.cpp
++++ b/src/ui/tray-icon.cpp
+@@ -27,6 +27,7 @@
+ #include "api/commit-details.h"
+ #include "sync-errors-dialog.h"
+ #include "account-mgr.h"
++#include "daemon-mgr.h"
+ #include "filebrowser/progress-dialog.h"
+ 
+ #include "tray-icon.h"
+@@ -54,6 +55,8 @@ namespace {
+ const int kRefreshInterval = 1000;
+ const int kRotateTrayIconIntervalMilli = 250;
+ const int kMessageDisplayTimeMSecs = 5000;
++const char *const kErrorBadgeColor = "#E5281F";
++const char *const kWarningBadgeColor = "#F08C00";
+ #if defined(Q_OS_WIN32)
+ const QString kShellExtFixExecutableName = "shellext-fix.exe";
+ const QString kShellFixLogName = "shellext-fix.log";
+@@ -156,6 +159,11 @@ void SeafileTrayIcon::start()
+ 
+ void SeafileTrayIcon::createActions()
+ {
++    // Says what is wrong; only visible when there is a problem
++    status_action_ = new QAction(this);
++    status_action_->setVisible(false);
++    connect(status_action_, SIGNAL(triggered()), this, SLOT(openLogDirectory()));
++
+     disable_auto_sync_action_ = new QAction(tr("Disable auto sync"), this);
+     connect(disable_auto_sync_action_, SIGNAL(triggered()), this, SLOT(disableAutoSync()));
+ 
+@@ -207,6 +215,7 @@ void SeafileTrayIcon::createContextMenu()
+     // help_menu_->addAction(open_help_action_);
+ 
+     context_menu_ = new QMenu(NULL);
++    context_menu_->addAction(status_action_);
+     context_menu_->addAction(show_main_window_action_);
+     context_menu_->addAction(open_seafile_folder_action_);
+     context_menu_->addAction(settings_action_);
+@@ -234,6 +243,12 @@ void SeafileTrayIcon::createContextMenu()
+ 
+ void SeafileTrayIcon::prepareContextMenu()
+ {
++    const QString problem = seafApplet->daemonManager()->problem();
++    status_action_->setText(problem);
++    status_action_->setIcon(getAlertIcon(QColor(kErrorBadgeColor)));
++    status_action_->setIconVisibleInMenu(true);
++    status_action_->setVisible(!problem.isEmpty());
++
+     if (seafApplet->settingsManager()->autoSync()) {
+         enable_auto_sync_action_->setVisible(false);
+         disable_auto_sync_action_->setVisible(true);
+@@ -332,14 +347,18 @@ void SeafileTrayIcon::showMessage(const QString &title,
+     QSystemTrayIcon::showMessage(title, message, icon, 0);
+ #elif defined(Q_OS_LINUX)
+     repo_id_ = repo_id;
+-    Q_UNUSED(icon);
+     QVariantMap hints;
+     QString brand = getBrand();
+     QString icon_name = "seafile";
+     hints["resident"] = QVariant(true);
+     hints["desktop-entry"] = QVariant(brand);
++    // Errors stay on screen until dismissed, like "notify-send --urgency=critical"
++    const bool persistent = is_error_message || icon == Critical;
++    if (persistent) {
++        hints["urgency"] = QVariant::fromValue<uchar>(2);
++    }
+     QList<QVariant> args = QList<QVariant>() << brand << quint32(0) << icon_name
+-                                             << title << message << QStringList () << hints << qint32(-1);
++                                             << title << message << QStringList () << hints << qint32(persistent ? 0 : -1);
+     QDBusMessage method = QDBusMessage::createMethodCall("org.freedesktop.Notifications","/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
+     method.setArguments(args);
+     QDBusConnection::sessionBus().asyncCall(method);
+@@ -377,6 +396,10 @@ void SeafileTrayIcon::rotateTrayIcon()
+ void SeafileTrayIcon::setState(TrayState state, const QString& tip)
+ {
+     if (state_ == state) {
++        // The reason can change while the state stays the same
++        if (!tip.isEmpty()) {
++            setToolTip(tip);
++        }
+         return;
+     }
+ 
+@@ -411,18 +434,75 @@ QIcon SeafileTrayIcon::getIcon(const QString& name)
+     return icon;
+ }
+ 
++// The logo in grey with a colored "!" badge. Unlike the other icons it is not a
++// mask on macOS, where the menu bar would drop the color.
++QIcon SeafileTrayIcon::getAlertIcon(const QColor& badge_color)
++{
++    const QString name = "alert" + badge_color.name();
++    if (icon_cache_.contains(name)) {
++        return icon_cache_[name];
++    }
++
++#if defined(Q_OS_MACOS)
++    const QIcon base(":/images/mac/seafile_warning.png");
++    const int size = 16;
++#else
++    const QIcon base(":/images/seafile_warning.png");
++    const int size = 32;
++#endif
++    QIcon icon;
++    for (int ratio = 1; ratio <= 2; ratio++) {
++        const int px = size * ratio;
++        QPixmap pixmap(px, px);
++        pixmap.fill(Qt::transparent);
++
++        QPainter painter(&pixmap);
++        painter.setRenderHint(QPainter::Antialiasing);
++        painter.setRenderHint(QPainter::SmoothPixmapTransform);
++        painter.drawPixmap(pixmap.rect(), base.pixmap(QSize(px, px), 1.0));
++        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
++        painter.fillRect(pixmap.rect(), QColor("#8E8E93"));
++
++        // Cut a gap around the badge, so it stands out on any background
++        const QRectF badge(px * 0.40, px * 0.40, px * 0.60, px * 0.60);
++        const qreal gap = px * 0.05;
++        painter.setPen(Qt::NoPen);
++        painter.setCompositionMode(QPainter::CompositionMode_Clear);
++        painter.setBrush(Qt::black);
++        painter.drawEllipse(badge.adjusted(-gap, -gap, gap, gap));
++        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
++        painter.setBrush(badge_color);
++        painter.drawEllipse(badge);
++
++        const qreal width = px * 0.10;
++        const qreal left = badge.center().x() - width / 2;
++        painter.setBrush(Qt::white);
++        painter.drawRect(QRectF(left, badge.top() + px * 0.11, width, px * 0.23));
++        painter.drawRect(QRectF(left, badge.top() + px * 0.39, width, width));
++        painter.end();
++
++        pixmap.setDevicePixelRatio(ratio);
++        icon.addPixmap(pixmap);
++    }
++    icon_cache_[name] = icon;
++    return icon;
++}
++
+ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+ {
+     state_ = state;
++    if (state == STATE_DAEMON_DOWN || state == STATE_SYNC_ERROR) {
++        return getAlertIcon(QColor(kErrorBadgeColor));
++    } else if (state == STATE_SERVERS_NOT_CONNECTED) {
++        return getAlertIcon(QColor(kWarningBadgeColor));
++    }
++
+ #if defined(Q_OS_WIN32)
+     QString icon_name;
+     switch (state) {
+     case STATE_DAEMON_UP:
+         icon_name = ":/images/win/daemon_up.ico";
+         break;
+-    case STATE_DAEMON_DOWN:
+-        icon_name = ":/images/win/daemon_down.ico";
+-        break;
+     case STATE_DAEMON_AUTOSYNC_DISABLED:
+         icon_name = ":/images/win/seafile_auto_sync_disabled.ico";
+         break;
+@@ -432,12 +512,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+     case STATE_TRANSFER_2:
+         icon_name = ":/images/win/seafile_transfer_2.ico";
+         break;
+-    case STATE_SERVERS_NOT_CONNECTED:
+-        icon_name = ":/images/win/seafile_warning.ico";
+-        break;
+     case STATE_HAVE_UNREAD_MESSAGE:
+         icon_name = ":/images/win/notification.ico";
+         break;
++    default:
++        break;
+     }
+     return getIcon(icon_name);
+ #elif defined(Q_OS_MACOS)
+@@ -447,9 +526,6 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+     case STATE_DAEMON_UP:
+         icon_name = ":/images/mac/daemon_up";
+         break;
+-    case STATE_DAEMON_DOWN:
+-        icon_name = ":/images/mac/daemon_down";
+-        break;
+     case STATE_DAEMON_AUTOSYNC_DISABLED:
+         icon_name = ":/images/mac/seafile_auto_sync_disabled";
+         break;
+@@ -459,12 +535,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+     case STATE_TRANSFER_2:
+         icon_name = ":/images/mac/seafile_transfer_2";
+         break;
+-    case STATE_SERVERS_NOT_CONNECTED:
+-        icon_name = ":/images/mac/seafile_warning";
+-        break;
+     case STATE_HAVE_UNREAD_MESSAGE:
+         icon_name = ":/images/mac/notification";
+         break;
++    default:
++        break;
+     }
+     return getIcon(icon_name + ".png");
+ #else
+@@ -473,9 +548,6 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+     case STATE_DAEMON_UP:
+         icon_name = ":/images/daemon_up.png";
+         break;
+-    case STATE_DAEMON_DOWN:
+-        icon_name = ":/images/daemon_down.png";
+-        break;
+     case STATE_DAEMON_AUTOSYNC_DISABLED:
+         icon_name = ":/images/seafile_auto_sync_disabled.png";
+         break;
+@@ -485,12 +557,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+     case STATE_TRANSFER_2:
+         icon_name = ":/images/seafile_transfer_2.png";
+         break;
+-    case STATE_SERVERS_NOT_CONNECTED:
+-        icon_name = ":/images/seafile_warning.png";
+-        break;
+     case STATE_HAVE_UNREAD_MESSAGE:
+         icon_name = ":/images/notification.png";
+         break;
++    default:
++        break;
+     }
+     return getIcon(icon_name);
+ #endif
+@@ -639,6 +710,12 @@ void SeafileTrayIcon::refreshTrayIcon()
+         return;
+     }
+ 
++    const QString problem = seafApplet->daemonManager()->problem();
++    if (!problem.isEmpty()) {
++        setState(STATE_DAEMON_DOWN, problem);
++        return;
++    }
++
+     if (!seafApplet->settingsManager()->autoSync()) {
+         setState(STATE_DAEMON_AUTOSYNC_DISABLED,
+                  tr("auto sync is disabled"));
+@@ -651,7 +728,7 @@ void SeafileTrayIcon::refreshTrayIcon()
+     }
+ 
+     if (haveSyncError()) {
+-        setState(STATE_SERVERS_NOT_CONNECTED, tr("have some sync error"));
++        setState(STATE_SYNC_ERROR, tr("have some sync error"));
+         return;
+     }
+ 
+diff --git a/src/ui/tray-icon.h b/src/ui/tray-icon.h
+index b2b8644..a7e37c9 100644
+--- a/src/ui/tray-icon.h
++++ b/src/ui/tray-icon.h
+@@ -31,6 +31,7 @@ public:
+         STATE_TRANSFER_2,
+         STATE_SERVERS_NOT_CONNECTED,
+         STATE_HAVE_UNREAD_MESSAGE,
++        STATE_SYNC_ERROR,
+     };
+ 
+     void start();
+@@ -92,6 +93,7 @@ private:
+ 
+     QIcon stateToIcon(TrayState state);
+     QIcon getIcon(const QString& name);
++    QIcon getAlertIcon(const QColor& badge_color);
+ 
+     QMenu *context_menu_;
+     QMenu *help_menu_;
+@@ -100,6 +102,7 @@ private:
+     QMenuBar *global_menubar_;
+ 
+     // Actions for tray icon menu
++    QAction *status_action_;
+     QAction *enable_auto_sync_action_;
+     QAction *disable_auto_sync_action_;
+     QAction *quit_action_;
