@@ -32,7 +32,7 @@ jobs:
           # echo "seadrive_version=$(nix eval --raw .#packages.x86_64-linux.seadrive-gui.version)" >> "$GITHUB_OUTPUT"
           echo "seadroid_version=$(nix eval --raw .#packages.x86_64-linux.seadroid-src.version)" >> "$GITHUB_OUTPUT"
 
-  # Applies every nix/patches/*.patch against its pinned upstream tag and
+  # Applies the patches of every released component to its pinned upstream tag and
   # builds nothing else. Cheap (no compiler involved) and runs before any of
   # the expensive jobs below, so a patch that's bitrotted against a version
   # bump fails in seconds instead of minutes into a Qt/Gradle build.
@@ -42,7 +42,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v14
       - uses: DeterminateSystems/magic-nix-cache-action@v8
-      - run: nix build .#packages.x86_64-linux.patches-check
+      # SeaDrive is paused; to check its patches too, go back to:
+      # - run: nix build .#packages.x86_64-linux.patches-check
+      - run: >-
+          nix build --no-link
+          .#packages.x86_64-linux.seafile-src
+          .#packages.x86_64-linux.seafile-client-src
+          .#packages.x86_64-linux.seadroid-src
 
   appimage:
     needs: [version, patches]

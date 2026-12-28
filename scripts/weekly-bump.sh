@@ -19,7 +19,9 @@ case "${1:-}" in
   *) echo "usage: $0 [--open-github]" >&2; exit 2 ;;
 esac
 
-groups=("seafile seafile-client" "seadrive-fuse" "seadrive-gui" "seadroid")
+# SeaDrive is paused, not dropped (see build.yml). To check it again:
+# groups=("seafile seafile-client" "seadrive-fuse" "seadrive-gui" "seadroid")
+groups=("seafile seafile-client" "seadroid")
 
 pinned() {
   awk -v c="$1" '$0 ~ "^ *" c " = \\{" { b = 1 } b && /rev = / { gsub(/[";]/, "", $3); print $3; exit }' flake.nix
