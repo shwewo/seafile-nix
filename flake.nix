@@ -47,8 +47,8 @@
         seadrive-fuse = {
           owner = "haiwen";
           repo = "seadrive-fuse";
-          rev = "v3.0.28";
-          hash = "sha256-tSwvfM6TNl7UfyWCtVoFLJvwx+/aXjwGF7RC97S1teI=";
+          rev = "v3.0.29";
+          hash = "sha256-2pxSRfZtbqiUpvtE9wbxCqJHCQkzMUPXZ/KXg79KfPI=";
         };
         seadrive-gui = {
           owner = "haiwen";
