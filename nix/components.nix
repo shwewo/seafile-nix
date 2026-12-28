@@ -10,7 +10,22 @@
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
-  seafile-shared = pkgs.seafile-shared.overrideAttrs (old: {
+  # libwebsockets 4.5.3-4.5.8 calls OPENSSL_cleanup() when its last context is
+  # destroyed, which permanently disables OpenSSL for the whole process.
+  # seaf-daemon and seadrive-fuse destroy their only context on every
+  # notification reconnect, so syncing stops and the daemon then segfaults
+  # inside libcurl. Backport of upstream d1c1276e; drop once nixpkgs has
+  # libwebsockets >= 5.0.0 (the --replace-fail will fail then).
+  libwebsockets = pkgs.libwebsockets.overrideAttrs (old: {
+    postPatch =
+      (old.postPatch or "")
+      + ''
+        substituteInPlace lib/tls/openssl/openssl-tls.c \
+          --replace-fail "OPENSSL_cleanup();" ""
+      '';
+  });
+
+  seafile-shared = (pkgs.seafile-shared.override { inherit libwebsockets; }).overrideAttrs (old: {
     inherit version;
     src = seafileSrc;
     postPatch =
@@ -88,5 +103,5 @@ let
 
 in
 {
-  inherit seafile-shared seafile-client seafile-client-app;
+  inherit libwebsockets seafile-shared seafile-client seafile-client-app;
 }

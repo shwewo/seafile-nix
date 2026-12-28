@@ -8,6 +8,7 @@
   seafile-shared,
   seadriveFuseSrc,
   seadriveGuiSrc,
+  libwebsockets,
 }:
 
 let
@@ -19,7 +20,10 @@ let
   # build it against our own fuse2 (nix/fuse2) instead.
   fuse2 = pkgs.callPackage ./fuse2 { };
 
-  seadrive-fuse = (pkgs.seadrive-fuse.override { fuse = fuse2; }).overrideAttrs (old: {
+  seadrive-fuse = (pkgs.seadrive-fuse.override {
+    fuse = fuse2;
+    inherit libwebsockets;
+  }).overrideAttrs (old: {
     version = seadriveVersion;
     src = seadriveFuseSrc;
     meta = old.meta // { broken = false; };

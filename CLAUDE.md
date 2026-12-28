@@ -42,6 +42,9 @@ MAINTAINING.md            # how to bump without being a C expert; test checklist
   the lws context on every reconnect (`reset_lws_context`). The patch only adds the client
   cert. The PKCS#12 `SSL_CTX` it passes as `provided_client_ssl_ctx` is not freed by lws, so
   `reset_lws_context` frees it after destroying the old context.
+- `nix/components.nix` patches libwebsockets for both daemons: 4.5.3-4.5.8 shut OpenSSL down
+  process-wide on every notification reconnect, which stops syncing and crashes the daemon.
+  Drop it once nixpkgs has libwebsockets >= 5.0.0.
 
 ## Android
 

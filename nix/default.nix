@@ -55,6 +55,7 @@ let
     seadriveGuiSrc = seadriveGuiSrc;
     seafile-client = components.seafile-client;
     seafile-shared = components.seafile-shared;
+    libwebsockets = components.libwebsockets;
   };
 
   android = import ./android.nix {
