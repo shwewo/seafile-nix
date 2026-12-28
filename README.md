@@ -10,8 +10,8 @@ Every push to `main` that changes a build input (`flake.nix`, `flake.lock`, `nix
 
 | CI job | Runner | Artifact |
 |---|---|---|
-| `appimage` (matrix) | `ubuntu-latest` | `seafile-*-x86_64.AppImage`, `seadrive-*-x86_64.AppImage` |
-| `appimage` (matrix) | `ubuntu-24.04-arm` | `seafile-*-aarch64.AppImage`, `seadrive-*-aarch64.AppImage` |
+| `appimage` (matrix) | `ubuntu-latest` | `seafile-*-x86_64.AppImage` |
+| `appimage` (matrix) | `ubuntu-24.04-arm` | `seafile-*-aarch64.AppImage` |
 | `pkg` | `macos-latest` (Apple Silicon) | `seafile-*-aarch64.pkg` |
 | `android` | `ubuntu-latest` | `seadroid-*.apk` (release-signed only — see [Android](#android)) |
 
@@ -24,7 +24,7 @@ The release is always titled plain "Seafile" — no version in the title, just i
 Prebuilt, no Nix needed — grab an asset from the [releases page](../../releases):
 
 ```
-chmod +x seafile-*.AppImage && ./seafile-*.AppImage    # or seadrive-*.AppImage
+chmod +x seafile-*.AppImage && ./seafile-*.AppImage
 sudo installer -pkg seafile-*.pkg -target /            # macOS
 adb install seadroid-*.apk                             # or copy the APK to the device
 ```

@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
-      seadrive_version: ${{ steps.v.outputs.seadrive_version }}
+      # seadrive_version: ${{ steps.v.outputs.seadrive_version }}
       seadroid_version: ${{ steps.v.outputs.seadroid_version }}
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
       - id: v
         run: |
           echo "version=$(nix eval --raw .#packages.x86_64-linux.seafile-client.version)" >> "$GITHUB_OUTPUT"
-          echo "seadrive_version=$(nix eval --raw .#packages.x86_64-linux.seadrive-gui.version)" >> "$GITHUB_OUTPUT"
+          # echo "seadrive_version=$(nix eval --raw .#packages.x86_64-linux.seadrive-gui.version)" >> "$GITHUB_OUTPUT"
           echo "seadroid_version=$(nix eval --raw .#packages.x86_64-linux.seadroid-src.version)" >> "$GITHUB_OUTPUT"
 
   # Applies every nix/patches/*.patch against its pinned upstream tag and
@@ -59,7 +59,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      SEADRIVE_VERSION: ${{ needs.version.outputs.seadrive_version }}
+      # SEADRIVE_VERSION: ${{ needs.version.outputs.seadrive_version }}
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v14
@@ -69,19 +69,21 @@ jobs:
       - run: |
           cp result "seafile-${VERSION}-${{ matrix.arch }}.AppImage"
           sha256sum "seafile-${VERSION}-${{ matrix.arch }}.AppImage" > "seafile-${VERSION}-${{ matrix.arch }}.AppImage.sha256"
-      - name: Build SeaDrive AppImage
-        run: nix build .#packages.${{ matrix.system }}.seadrive-appimage
-      - run: |
-          cp result "seadrive-${SEADRIVE_VERSION}-${{ matrix.arch }}.AppImage"
-          sha256sum "seadrive-${SEADRIVE_VERSION}-${{ matrix.arch }}.AppImage" > "seadrive-${SEADRIVE_VERSION}-${{ matrix.arch }}.AppImage.sha256"
+      # SeaDrive is not released for now. To bring it back, uncomment the
+      # SeaDrive lines in this file (and the two upload paths below).
+      # - name: Build SeaDrive AppImage
+      #   run: nix build .#packages.${{ matrix.system }}.seadrive-appimage
+      # - run: |
+      #     cp result "seadrive-${SEADRIVE_VERSION}-${{ matrix.arch }}.AppImage"
+      #     sha256sum "seadrive-${SEADRIVE_VERSION}-${{ matrix.arch }}.AppImage" > "seadrive-${SEADRIVE_VERSION}-${{ matrix.arch }}.AppImage.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: appimage-${{ matrix.arch }}
           path: |
             seafile-${{ env.VERSION }}-${{ matrix.arch }}.AppImage
             seafile-${{ env.VERSION }}-${{ matrix.arch }}.AppImage.sha256
-            seadrive-${{ env.SEADRIVE_VERSION }}-${{ matrix.arch }}.AppImage
-            seadrive-${{ env.SEADRIVE_VERSION }}-${{ matrix.arch }}.AppImage.sha256
+          #   seadrive-${{ env.SEADRIVE_VERSION }}-${{ matrix.arch }}.AppImage
+          #   seadrive-${{ env.SEADRIVE_VERSION }}-${{ matrix.arch }}.AppImage.sha256
 
   # macOS installer .pkg. Apple Silicon (aarch64-darwin) only — GitHub's
   # `macos-latest` hosted runners are M-series, and that's the only macOS
