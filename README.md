@@ -15,6 +15,8 @@ Every push to `main` that changes a build input (`flake.nix`, `flake.lock`, `nix
 | `pkg` | `macos-latest` (Apple Silicon) | `seafile-*-aarch64.pkg` |
 | `android` | `ubuntu-latest` | `seadroid-*.apk` (release-signed only — see [Android](#android)) |
 
+SeaDrive is still supported here, but its AppImage builds are temporarily commented out in `build.yml`. Until they are back, build it with `nix build .#seadrive-appimage`.
+
 Each row is a genuinely different build (different OS, different toolchain) — none of these are aliases or duplicates of each other, unlike the old `seafile-pkg` / `seafile-pkg-aarch64` naming this replaced. There is exactly one macOS artifact (a `.pkg` installer, Apple Silicon only — no Intel/x86_64-darwin build exists) and exactly one Android artifact (aarch64 Android, release-signed).
 
 The release is always titled plain "Seafile" — no version in the title, just in the tag and the checksummed filenames. The Android build requires a real signing key to be configured (see [Android](#android)); without one, that job fails on purpose rather than quietly shipping an unsigned build.
