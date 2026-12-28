@@ -114,6 +114,16 @@ check_one() {
 
   if git -C "$work/src" apply --check "$patch" 2>/dev/null; then
     echo "OK: the mTLS patch applies cleanly."
+    # Optional patches applied on top (extraPatches in nix/default.nix).
+    git -C "$work/src" apply "$patch"
+    for h in "$repo_root/nix/patches/$comp"-*.patch; do
+      [[ "$h" == "$patch" ]] && continue
+      if git -C "$work/src" apply --check "$h" 2>/dev/null; then
+        echo "OK: optional $(basename "$h") applies cleanly."
+      else
+        echo "WARNING: optional $(basename "$h") does NOT apply: fix it, or remove it from extraPatches in nix/default.nix."
+      fi
+    done
     if $update; then
       sed -i "/^ *$comp = {/,/^ *};/{s|rev = \"[^\"]*\"|rev = \"$tag\"|;s|hash = \"[^\"]*\"|hash = \"$hash\"|}" \
         "$repo_root/flake.nix"

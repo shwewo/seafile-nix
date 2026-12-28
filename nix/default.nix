@@ -14,13 +14,18 @@ let
   # "v9.0.20" -> "9.0.20-mtls"
   versionOf = name: lib.removePrefix "v" versions.${name}.rev + "-mtls";
 
+  # Deliberate exceptions to "mTLS only", each in its own file (see CLAUDE.md).
+  extraPatches = {
+    seafile-client = [ ./patches/seafile-client-visible-errors.patch ];
+  };
+
   mkSrc =
     name:
     pkgs.applyPatches {
       name = "${name}-mtls-src";
       version = versionOf name;
       src = pkgs.fetchFromGitHub versions.${name};
-      patches = [ ./patches/${name}-mtls.patch ];
+      patches = [ ./patches/${name}-mtls.patch ] ++ extraPatches.${name} or [ ];
     };
 
   seafileSrc = mkSrc "seafile";
