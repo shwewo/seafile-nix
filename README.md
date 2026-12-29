@@ -10,10 +10,12 @@ Every push to `main` that changes a build input (`flake.nix`, `flake.lock`, `nix
 
 | CI job | Runner | Artifact |
 |---|---|---|
-| `appimage` (matrix) | `ubuntu-latest` | `seafile-*-x86_64.AppImage` |
-| `appimage` (matrix) | `ubuntu-24.04-arm` | `seafile-*-aarch64.AppImage` |
-| `dmg` | `macos-latest` (Apple Silicon) | `seafile-*-aarch64.dmg` |
-| `android` | `ubuntu-latest` | `seadroid-*.apk` (release-signed only — see [Android](#android)) |
+| `appimage-x86_64` | `nixos` | `seafile-*-x86_64.AppImage` |
+| `appimage-aarch64` | `macos` (its Linux builder VM) | `seafile-*-aarch64.AppImage` |
+| `dmg` | `macos` (Apple Silicon) | `seafile-*-aarch64.dmg` |
+| `android` | `nixos` | `seadroid-*.apk` (release-signed only — see [Android](#android)) |
+
+CI runs on Forgejo (`.forgejo/workflows/`) with self-hosted runners that have Nix installed. The jobs attach their files to a draft release, which is published once all of them succeed and deleted if one fails. `.github/workflows/` is the previous GitHub setup, kept until the Forgejo one has proven itself.
 
 SeaDrive is still supported here, but its AppImage builds and automatic update checks are paused (commented out in `build.yml` and `scripts/weekly-bump.sh`). Until they are back, build it with `nix build .#seadrive-appimage`.
 
@@ -109,7 +111,7 @@ Fetches the patched source, builds `assembleDebug` with a throwaway self-signed 
 
 ### Release APK — needs a real signing key, CI-only
 
-There's deliberately no local one-liner for this: a release build must be signed with **your** real key, not a throwaway one, and that key can't live in this repo or its Nix store outputs (both are public). The `android` job in `.github/workflows/build.yml` requires four repo secrets — `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` — and **fails immediately, before checking anything out, if any of them are missing**. It does not fall back to an unsigned build; a broken/missing key blocks the release rather than silently shipping an unsigned APK under the Seafile name. Set those four secrets in the repo's GitHub settings before the Android job will pass.
+There's deliberately no local one-liner for this: a release build must be signed with **your** real key, not a throwaway one, and that key can't live in this repo or its Nix store outputs (both are public). The `android` job in `.forgejo/workflows/build.yml` requires four repo secrets — `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` — and **fails immediately, before checking anything out, if any of them are missing**. It does not fall back to an unsigned build; a broken/missing key blocks the release rather than silently shipping an unsigned APK under the Seafile name. Set those four secrets in the repo's Actions settings before the Android job will pass.
 
 Generate the keystore once, locally, and keep it out of the repo entirely (a password manager or a secrets vault, not a file in this checkout):
 

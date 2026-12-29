@@ -1,0 +1,211 @@
+name: Build
+
+# Runners (host mode, Nix already installed, one job at a time):
+#   nixos   m70q, x86_64-linux
+#   macos   mac-mini, aarch64-darwin, plus aarch64-linux through its Linux builder VM
+on:
+  push:
+    branches: [main]
+    # Only what goes into the artifacts. Docs and maintenance scripts
+    # (check-bump.sh, weekly-bump.sh, upstream.yml) don't trigger a release.
+    # A new file the build reads must be added here too.
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - scripts/darwin/**
+      - scripts/linux/**
+      - scripts/forgejo-release.sh
+      - .forgejo/workflows/build.yml
+  workflow_dispatch:
+
+jobs:
+  version:
+    runs-on: nixos
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      # seadrive_version: ${{ steps.v.outputs.seadrive_version }}
+      seadroid_version: ${{ steps.v.outputs.seadroid_version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          echo "version=$(nix eval --raw .#packages.x86_64-linux.seafile-client.version)" >> "$GITHUB_OUTPUT"
+          # echo "seadrive_version=$(nix eval --raw .#packages.x86_64-linux.seadrive-gui.version)" >> "$GITHUB_OUTPUT"
+          echo "seadroid_version=$(nix eval --raw .#packages.x86_64-linux.seadroid-src.version)" >> "$GITHUB_OUTPUT"
+
+  # Applies the patches of every released component to its pinned upstream tag and
+  # builds nothing else, so a patch that no longer applies fails here, before any of
+  # the expensive jobs below.
+  patches:
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v4
+      # SeaDrive is paused; to check its patches too, go back to:
+      # - run: nix build .#packages.x86_64-linux.patches-check
+      - run: >-
+          nix build --no-link
+          .#packages.x86_64-linux.seafile-src
+          .#packages.x86_64-linux.seafile-client-src
+          .#packages.x86_64-linux.seadroid-src
+      - name: Test that notification reconnects don't break TLS
+        run: nix build --no-link -L .#packages.x86_64-linux.lws-openssl-test
+
+  # The release stays a draft until every job below has attached its files.
+  # The date keeps tags apart from the ones GitHub's run numbers made.
+  draft:
+    needs: [version, patches]
+    runs-on: nixos
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: create
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          id=$(scripts/forgejo-release.sh create "v${VERSION}-$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  # SeaDrive is not released for now. To bring it back, build seadrive-appimage in both
+  # AppImage jobs and upload it the same way.
+  appimage-x86_64:
+    needs: [version, draft]
+    runs-on: nixos
+    outputs:
+      sha256: ${{ steps.upload.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: nix build .#packages.x86_64-linux.seafile-appimage
+      - id: upload
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILE: seafile-${{ needs.version.outputs.version }}-x86_64.AppImage
+        run: |
+          cp result "$FILE"
+          sum=$(scripts/forgejo-release.sh upload "${{ needs.draft.outputs.id }}" "$FILE")
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+
+  appimage-aarch64:
+    needs: [version, draft]
+    runs-on: macos
+    outputs:
+      sha256: ${{ steps.upload.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: nix build .#packages.aarch64-linux.seafile-appimage
+      - id: upload
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILE: seafile-${{ needs.version.outputs.version }}-aarch64.AppImage
+        run: |
+          cp result "$FILE"
+          sum=$(scripts/forgejo-release.sh upload "${{ needs.draft.outputs.id }}" "$FILE")
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+
+  # macOS drag-and-drop .dmg, Apple Silicon only (the only macOS system in flake.nix).
+  dmg:
+    needs: [version, draft]
+    runs-on: macos
+    outputs:
+      sha256: ${{ steps.upload.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test that notification reconnects don't break TLS
+        run: nix build --no-link -L .#packages.aarch64-darwin.lws-openssl-test
+      - run: nix build .#packages.aarch64-darwin.seafile-dmg
+      - id: upload
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILE: seafile-${{ needs.version.outputs.version }}-aarch64.dmg
+        run: |
+          cp result "$FILE"
+          sum=$(scripts/forgejo-release.sh upload "${{ needs.draft.outputs.id }}" "$FILE")
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+
+  # Gradle resolves dependencies from Maven at build time, so unlike the other jobs this
+  # isn't a hermetic `nix build`: Nix only provides the JDK and Android SDK (nix/android.nix).
+  # A new Maven host must also be allowed for the m70q runner (its ci.nix).
+  #
+  # Signing is required: the job fails if the ANDROID_* secrets aren't set, rather than
+  # shipping an unsigned build under the Seafile name. For local testing without a key,
+  # use `nix run .#seadroid-debug-apk`. See README.md's Android section for both.
+  android:
+    needs: [version, draft]
+    runs-on: nixos
+    outputs:
+      sha256: ${{ steps.upload.outputs.sha256 }}
+    steps:
+      - name: Require Android signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The ANDROID_$name secret is not set. Refusing to publish an unsigned build under the Seafile name. See README.md's Android section."
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@v4
+      - name: Fetch patched source
+        run: |
+          nix build .#packages.x86_64-linux.seadroid-src -o seadroid-src
+          cp -rL seadroid-src seadroid-build
+          chmod -R u+w seadroid-build
+      - name: Set up release signing
+        working-directory: seadroid-build/app
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          cat > key.properties <<EOF
+          keyStore=release.keystore
+          keyStorePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyAliasPassword=${KEY_PASSWORD}
+          EOF
+      - name: Build release APK
+        working-directory: seadroid-build
+        run: nix develop ..#android -c ./gradlew assembleRelease --console=plain
+      - id: upload
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILE: seadroid-${{ needs.version.outputs.seadroid_version }}.apk
+        run: |
+          cp "$(find seadroid-build/app/build/outputs/apk/release -name '*.apk' | head -1)" "$FILE"
+          sum=$(scripts/forgejo-release.sh upload "${{ needs.draft.outputs.id }}" "$FILE")
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+
+  # Every build publishes its own release and nothing is ever overwritten. The release is
+  # always titled plain "Seafile"; versions are in the tag and the filenames.
+  release:
+    needs: [draft, appimage-x86_64, appimage-aarch64, dmg, android]
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUMS: |
+            ${{ needs.appimage-aarch64.outputs.sha256 }}
+            ${{ needs.appimage-x86_64.outputs.sha256 }}
+            ${{ needs.dmg.outputs.sha256 }}
+            ${{ needs.android.outputs.sha256 }}
+        run: scripts/forgejo-release.sh publish "${{ needs.draft.outputs.id }}" "$SUMS"
+
+  # A build failed: don't leave its draft behind.
+  discard:
+    needs: [draft, release]
+    if: ${{ always() && needs.draft.result == 'success' && needs.release.result != 'success' }}
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/forgejo-release.sh discard "${{ needs.draft.outputs.id }}"
