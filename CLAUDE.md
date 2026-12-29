@@ -10,9 +10,11 @@ support lives.
   the `versions` block of `flake.nix` (the only place versions live).
 - Each component gets exactly one patch, `nix/patches/<name>-mtls.patch`, applied with
   `pkgs.applyPatches` (`nix/default.nix`). It contains **only** the mTLS change.
-- One deliberate exception: `nix/patches/seafile-client-visible-errors.patch` makes the applet
-  show daemon crashes and anything that stops syncing (`extraPatches` in `nix/default.nix`). It is optional: if
-  it blocks a bump, remove it from `extraPatches` and bump anyway.
+- Two deliberate exceptions, listed in `extraPatches` in `nix/default.nix`:
+  `seafile-client-visible-errors.patch` makes the applet show daemon crashes and anything that
+  stops syncing, and `seadroid-contact-email.patch` shows the real email address instead of an
+  internal `...@auth.local` one. They are optional: if one blocks a bump, remove it from
+  `extraPatches` and bump anyway.
 - Version strings come from the pinned tag (`versionOf` in `nix/default.nix`).
 - The old `shwewo/*` forks are retired. Never add them back as inputs.
 

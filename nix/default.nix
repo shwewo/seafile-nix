@@ -17,6 +17,8 @@ let
   # Deliberate exceptions to "mTLS only", each in its own file (see CLAUDE.md).
   extraPatches = {
     seafile-client = [ ./patches/seafile-client-visible-errors.patch ];
+    # Shows the real email address instead of an internal "...@auth.local" one
+    seadroid = [ ./patches/seadroid-contact-email.patch ];
   };
 
   mkSrc =
