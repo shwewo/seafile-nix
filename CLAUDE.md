@@ -26,6 +26,7 @@ nix/linux.nix             # AppDir/AppImage for Seafile + SeaDrive
 nix/darwin.nix            # Seafile.app + aarch64 .pkg
 nix/android.nix           # seadroid dev shell (JDK/SDK/NDK); not a sandboxed build
 nix/patches/*-mtls.patch  # one per component, mTLS-only
+nix/tests/                # small standalone tests, run by CI before it builds the packages
 nix/fuse2/                # libfuse 2.9.9 for seadrive-fuse (nixpkgs removed fuse2);
                           # drop once seadrive-fuse supports fuse3
 scripts/darwin/bundle.sh  # makes Seafile.app relocatable (no /nix/store refs)
@@ -47,7 +48,7 @@ MAINTAINING.md            # how to bump without being a C expert; test checklist
   `reset_lws_context` frees it after destroying the old context.
 - `nix/components.nix` patches libwebsockets for both daemons: 4.5.3-4.5.8 shut OpenSSL down
   process-wide on every notification reconnect, which stops syncing and crashes the daemon.
-  Drop it once nixpkgs has libwebsockets >= 5.0.0.
+  Drop it once nixpkgs has libwebsockets >= 5.0.0, but keep `nix build .#lws-openssl-test`.
 
 ## Android
 

@@ -88,6 +88,8 @@ let
 
       # nix build .#patches-check       → applies every patch, builds nothing else (all platforms)
       # nix run   .#seadroid-debug-apk  → builds + drops an unsigned debug APK in $PWD (needs network at run time, see nix/android.nix)
+      # nix build .#lws-openssl-test    → checks that notification reconnects don't break TLS (all platforms)
+      inherit (components) lws-openssl-test;
       patches-check = pkgs.linkFarm "patches-check" patchedSources;
       seadroid-debug-apk = android.debugApk;
     }

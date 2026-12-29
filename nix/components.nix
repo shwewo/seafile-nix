@@ -25,6 +25,15 @@ let
       '';
   });
 
+  # Fails to build if a notification reconnect would break TLS (see above).
+  lws-openssl-test =
+    pkgs.runCommandCC "lws-openssl-test"
+      { buildInputs = [ libwebsockets pkgs.openssl pkgs.libuv ]; }
+      ''
+        $CC -Wall ${./tests/lws-openssl-test.c} -o test -lwebsockets -lssl -lcrypto
+        ./test | tee $out
+      '';
+
   seafile-shared = (pkgs.seafile-shared.override { inherit libwebsockets; }).overrideAttrs (old: {
     inherit version;
     src = seafileSrc;
@@ -103,5 +112,5 @@ let
 
 in
 {
-  inherit libwebsockets seafile-shared seafile-client seafile-client-app;
+  inherit libwebsockets lws-openssl-test seafile-shared seafile-client seafile-client-app;
 }
