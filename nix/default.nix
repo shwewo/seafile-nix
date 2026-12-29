@@ -105,7 +105,8 @@ let
     // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
       # nix build .#seafile-app → Seafile.app bundle
       # nix build .#seafile-pkg → aarch64 macOS installer
-      inherit (darwin) seafile-app seafile-pkg;
+      # nix build .#seafile-dmg → the same as a drag-and-drop disk image
+      inherit (darwin) seafile-app seafile-pkg seafile-dmg;
     };
 
 in

@@ -25,7 +25,7 @@ flake.nix                 # nixpkgs input, `versions` pin table, outputs
 nix/default.nix           # fetch + patch each component; wires everything together
 nix/components.nix        # seafile-shared (seaf-daemon) + seafile-client (Qt)
 nix/linux.nix             # AppDir/AppImage for Seafile + SeaDrive
-nix/darwin.nix            # Seafile.app + aarch64 .pkg
+nix/darwin.nix            # Seafile.app + aarch64 .pkg and .dmg
 nix/android.nix           # seadroid dev shell (JDK/SDK/NDK); not a sandboxed build
 nix/patches/*-mtls.patch  # one per component, mTLS-only
 nix/tests/                # small standalone tests, run by CI before it builds the packages

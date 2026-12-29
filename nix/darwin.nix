@@ -1,4 +1,5 @@
-# macOS packaging: .app bundle and single-arch (aarch64) .pkg installer.
+# macOS packaging: .app bundle, and single-arch (aarch64) .pkg installer and
+# drag-and-drop .dmg.
 {
   pkgs,
   lib,
@@ -115,7 +116,38 @@ EOF
 
   seafile-pkg = mkPkg "seafile-${version}.pkg" seafile-app;
 
+  dmgSettings = pkgs.writeText "dmg-settings.json" (
+    builtins.toJSON {
+      title = "Seafile";
+      background = "builtin-arrow";
+      format = "UDZO";
+      icon-size = 128;
+      window = {
+        position = { x = 100; y = 100; };
+        size = { width = 640; height = 280; };
+      };
+      contents = [
+        { type = "file"; path = "Seafile.app"; x = 140; y = 120; }
+        { type = "link"; path = "/Applications"; x = 500; y = 120; }
+      ];
+    }
+  );
+
+  # Window with Seafile.app, an arrow and a link to /Applications. Mounts an
+  # image while building, like findersyncAppex above.
+  seafile-dmg =
+    runCommand "seafile-${version}.dmg"
+      { nativeBuildInputs = [ pkgs.python3Packages.dmgbuild coreutils ]; }
+      ''
+        cp -R ${seafile-app}/Applications/Seafile.app .
+        # Read-only store permissions would make the app hard to replace later
+        chmod -R u+w Seafile.app
+        cp ${dmgSettings} settings.json
+        dmgbuild --detach-retries 12 -s settings.json Seafile seafile.dmg
+        cp seafile.dmg $out
+      '';
+
 in
 {
-  inherit seafile-app seafile-pkg;
+  inherit seafile-app seafile-pkg seafile-dmg;
 }
