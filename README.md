@@ -12,12 +12,12 @@ Every push to `main` that changes a build input (`flake.nix`, `flake.lock`, `nix
 |---|---|---|
 | `appimage` (matrix) | `ubuntu-latest` | `seafile-*-x86_64.AppImage` |
 | `appimage` (matrix) | `ubuntu-24.04-arm` | `seafile-*-aarch64.AppImage` |
-| `pkg` | `macos-latest` (Apple Silicon) | `seafile-*-aarch64.pkg`, `seafile-*-aarch64.dmg` |
+| `dmg` | `macos-latest` (Apple Silicon) | `seafile-*-aarch64.dmg` |
 | `android` | `ubuntu-latest` | `seadroid-*.apk` (release-signed only — see [Android](#android)) |
 
 SeaDrive is still supported here, but its AppImage builds and automatic update checks are paused (commented out in `build.yml` and `scripts/weekly-bump.sh`). Until they are back, build it with `nix build .#seadrive-appimage`.
 
-Each row is a genuinely different build (different OS, different toolchain) — none of these are aliases or duplicates of each other, unlike the old `seafile-pkg` / `seafile-pkg-aarch64` naming this replaced. macOS has the same app in two forms (a `.pkg` installer and a drag-and-drop `.dmg`, Apple Silicon only — no Intel/x86_64-darwin build exists) and exactly one Android artifact (aarch64 Android, release-signed).
+Each row is a genuinely different build (different OS, different toolchain) — none of these are aliases or duplicates of each other, unlike the old `seafile-pkg` / `seafile-pkg-aarch64` naming this replaced. There is exactly one macOS artifact (a drag-and-drop `.dmg`, Apple Silicon only — no Intel/x86_64-darwin build exists; `nix build .#seafile-pkg` still makes a `.pkg` installer) and exactly one Android artifact (aarch64 Android, release-signed).
 
 The release is always titled plain "Seafile" — no version in the title, just in the tag and the checksummed filenames. The Android build requires a real signing key to be configured (see [Android](#android)); without one, that job fails on purpose rather than quietly shipping an unsigned build.
 
@@ -27,7 +27,7 @@ Prebuilt, no Nix needed — grab an asset from the [releases page](../../release
 
 ```
 chmod +x seafile-*.AppImage && ./seafile-*.AppImage
-sudo installer -pkg seafile-*.pkg -target /            # macOS
+open seafile-*.dmg                                     # macOS: drag Seafile to Applications
 adb install seadroid-*.apk                             # or copy the APK to the device
 ```
 

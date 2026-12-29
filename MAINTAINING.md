@@ -162,7 +162,7 @@ ssl_verify_client on;
 Also proxy the notification endpoint (`/notification`) through the same nginx, or the
 websocket check below tests nothing.
 
-For each platform you ship (Linux AppImage, macOS .pkg, Android APK):
+For each platform you ship (Linux AppImage, macOS .dmg, Android APK):
 
 - [ ] Login **without** a cert fails (proves the server really enforces mTLS).
 - [ ] Login with a **PEM** cert + key works.
