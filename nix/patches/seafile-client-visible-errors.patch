@@ -255,7 +255,7 @@ index d2744fc..f465bde 100644
      painter->save();
      painter->drawPixmap(status_icon_rect, status_icon_pixmap);
 diff --git a/src/ui/tray-icon.cpp b/src/ui/tray-icon.cpp
-index 018ebf0..3a94d15 100644
+index 018ebf0..a3ee6c8 100644
 --- a/src/ui/tray-icon.cpp
 +++ b/src/ui/tray-icon.cpp
 @@ -27,6 +27,18 @@
@@ -277,18 +277,22 @@ index 018ebf0..3a94d15 100644
  #include "filebrowser/progress-dialog.h"
  
  #include "tray-icon.h"
-@@ -54,6 +66,20 @@ namespace {
+@@ -54,6 +66,24 @@ namespace {
  const int kRefreshInterval = 1000;
  const int kRotateTrayIconIntervalMilli = 250;
  const int kMessageDisplayTimeMSecs = 5000;
-+const int kHealthCheckInterval = 5000;
-+const int kProbeInterval = 30 * 1000;
++const int kHealthCheckInterval = 2000;
++const int kProbeInterval = 10 * 1000;
 +const int kProbeTimeout = 15 * 1000;
 +const int kFinderCheckInterval = 10 * 60 * 1000;
-+// Don't notify about problems that go away by themselves, e.g. after a wakeup
-+const qint64 kProblemNoticeDelay = 30 * 1000;
++// Don't notify about problems that go away by themselves. The icon doesn't wait.
++const qint64 kProblemNoticeDelay = 8 * 1000;
++// The network needs a while to come back after a wakeup
++const qint64 kWakeupQuietPeriod = 30 * 1000;
 +// An error is not over just because the daemon is retrying
 +const qint64 kProblemGracePeriod = 60 * 1000;
++// The same for errors of our own server checks, about two good ones
++const qint64 kServerGracePeriod = 15 * 1000;
 +// The daemon tries to sync every library each 30 seconds
 +const qint64 kNoSyncAttemptTimeout = 3 * 60 * 1000;
 +// Indexing or uploading a huge file can take long without visible progress
@@ -298,7 +302,7 @@ index 018ebf0..3a94d15 100644
  #if defined(Q_OS_WIN32)
  const QString kShellExtFixExecutableName = "shellext-fix.exe";
  const QString kShellFixLogName = "shellext-fix.log";
-@@ -127,6 +153,9 @@ SeafileTrayIcon::SeafileTrayIcon(QObject *parent)
+@@ -127,6 +157,9 @@ SeafileTrayIcon::SeafileTrayIcon(QObject *parent)
      connect(refresh_timer_, SIGNAL(timeout()), this, SLOT(checkTrayIconMessageQueue()));
  #endif
  
@@ -308,7 +312,7 @@ index 018ebf0..3a94d15 100644
      createActions();
      createContextMenu();
  
-@@ -150,12 +179,18 @@ void SeafileTrayIcon::start()
+@@ -150,12 +183,18 @@ void SeafileTrayIcon::start()
  {
      show();
      refresh_timer_->start(kRefreshInterval);
@@ -327,7 +331,7 @@ index 018ebf0..3a94d15 100644
      disable_auto_sync_action_ = new QAction(tr("Disable auto sync"), this);
      connect(disable_auto_sync_action_, SIGNAL(triggered()), this, SLOT(disableAutoSync()));
  
-@@ -207,6 +242,7 @@ void SeafileTrayIcon::createContextMenu()
+@@ -207,6 +246,7 @@ void SeafileTrayIcon::createContextMenu()
      // help_menu_->addAction(open_help_action_);
  
      context_menu_ = new QMenu(NULL);
@@ -335,7 +339,7 @@ index 018ebf0..3a94d15 100644
      context_menu_->addAction(show_main_window_action_);
      context_menu_->addAction(open_seafile_folder_action_);
      context_menu_->addAction(settings_action_);
-@@ -234,6 +270,12 @@ void SeafileTrayIcon::createContextMenu()
+@@ -234,6 +274,12 @@ void SeafileTrayIcon::createContextMenu()
  
  void SeafileTrayIcon::prepareContextMenu()
  {
@@ -348,7 +352,7 @@ index 018ebf0..3a94d15 100644
      if (seafApplet->settingsManager()->autoSync()) {
          enable_auto_sync_action_->setVisible(false);
          disable_auto_sync_action_->setVisible(true);
-@@ -332,14 +374,18 @@ void SeafileTrayIcon::showMessage(const QString &title,
+@@ -332,14 +378,18 @@ void SeafileTrayIcon::showMessage(const QString &title,
      QSystemTrayIcon::showMessage(title, message, icon, 0);
  #elif defined(Q_OS_LINUX)
      repo_id_ = repo_id;
@@ -369,7 +373,7 @@ index 018ebf0..3a94d15 100644
      QDBusMessage method = QDBusMessage::createMethodCall("org.freedesktop.Notifications","/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
      method.setArguments(args);
      QDBusConnection::sessionBus().asyncCall(method);
-@@ -377,6 +423,10 @@ void SeafileTrayIcon::rotateTrayIcon()
+@@ -377,6 +427,10 @@ void SeafileTrayIcon::rotateTrayIcon()
  void SeafileTrayIcon::setState(TrayState state, const QString& tip)
  {
      if (state_ == state) {
@@ -380,7 +384,7 @@ index 018ebf0..3a94d15 100644
          return;
      }
  
-@@ -411,18 +461,75 @@ QIcon SeafileTrayIcon::getIcon(const QString& name)
+@@ -411,18 +465,75 @@ QIcon SeafileTrayIcon::getIcon(const QString& name)
      return icon;
  }
  
@@ -459,7 +463,7 @@ index 018ebf0..3a94d15 100644
      case STATE_DAEMON_AUTOSYNC_DISABLED:
          icon_name = ":/images/win/seafile_auto_sync_disabled.ico";
          break;
-@@ -432,12 +539,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+@@ -432,12 +543,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
      case STATE_TRANSFER_2:
          icon_name = ":/images/win/seafile_transfer_2.ico";
          break;
@@ -474,7 +478,7 @@ index 018ebf0..3a94d15 100644
      }
      return getIcon(icon_name);
  #elif defined(Q_OS_MACOS)
-@@ -447,9 +553,6 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+@@ -447,9 +557,6 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
      case STATE_DAEMON_UP:
          icon_name = ":/images/mac/daemon_up";
          break;
@@ -484,7 +488,7 @@ index 018ebf0..3a94d15 100644
      case STATE_DAEMON_AUTOSYNC_DISABLED:
          icon_name = ":/images/mac/seafile_auto_sync_disabled";
          break;
-@@ -459,12 +562,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+@@ -459,12 +566,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
      case STATE_TRANSFER_2:
          icon_name = ":/images/mac/seafile_transfer_2";
          break;
@@ -499,7 +503,7 @@ index 018ebf0..3a94d15 100644
      }
      return getIcon(icon_name + ".png");
  #else
-@@ -473,9 +575,6 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+@@ -473,9 +579,6 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
      case STATE_DAEMON_UP:
          icon_name = ":/images/daemon_up.png";
          break;
@@ -509,7 +513,7 @@ index 018ebf0..3a94d15 100644
      case STATE_DAEMON_AUTOSYNC_DISABLED:
          icon_name = ":/images/seafile_auto_sync_disabled.png";
          break;
-@@ -485,12 +584,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
+@@ -485,12 +588,11 @@ QIcon SeafileTrayIcon::stateToIcon(TrayState state)
      case STATE_TRANSFER_2:
          icon_name = ":/images/seafile_transfer_2.png";
          break;
@@ -524,7 +528,7 @@ index 018ebf0..3a94d15 100644
      }
      return getIcon(icon_name);
  #endif
-@@ -633,25 +731,346 @@ void SeafileTrayIcon::quitSeafile()
+@@ -633,25 +735,356 @@ void SeafileTrayIcon::quitSeafile()
      QCoreApplication::exit(0);
  }
  
@@ -636,7 +640,13 @@ index 018ebf0..3a94d15 100644
 +            probe_errors_.remove(url.toString());
 +        } else {
 +            qWarning("server check failed for %s: %s", toCStr(url.toString()), toCStr(error));
++            const bool is_new = !probe_errors_.contains(url.toString());
 +            probe_errors_[url.toString()] = error;
++            if (is_new) {
++                // Show it right away
++                checkHealth();
++                refreshTrayIcon();
++            }
 +        }
 +    });
 +}
@@ -747,6 +757,9 @@ index 018ebf0..3a94d15 100644
 +    const qint64 now = QDateTime::currentMSecsSinceEpoch();
 +    if (qAbs(now - last_health_check_) > 60 * 1000) {
 +        // Just started, or the computer was asleep: nothing could sync
++        if (last_health_check_ != 0) {
++            quiet_until_ = now + kWakeupQuietPeriod;
++        }
 +        repo_activity_.clear();
 +        last_probe_ = 0;
 +        next_finder_check_ = now + 60 * 1000;
@@ -791,7 +804,7 @@ index 018ebf0..3a94d15 100644
 +        was_notified = was_notified || (it->notified && !it->warning);
 +        const bool from_daemon = it.key().startsWith("3") || it.key().startsWith("4");
 +        if (!found.contains(it.key()) && (daemon_answers || !from_daemon) &&
-+            now - it->last_seen >= kProblemGracePeriod) {
++            now - it->last_seen >= (from_daemon ? kProblemGracePeriod : kServerGracePeriod)) {
 +            it = problems_.erase(it);
 +        } else {
 +            ++it;
@@ -814,7 +827,8 @@ index 018ebf0..3a94d15 100644
 +    QStringList lines;
 +    bool only_warnings = true;
 +    for (Problem& problem : problems_) {
-+        if (!problem.notified && now - problem.since >= kProblemNoticeDelay) {
++        if (!problem.notified && now >= quiet_until_ &&
++            now - problem.since >= kProblemNoticeDelay) {
 +            problem.notified = true;
 +            only_warnings = only_warnings && problem.warning;
 +            lines << problem.text;
@@ -873,7 +887,7 @@ index 018ebf0..3a94d15 100644
      }
  
 diff --git a/src/ui/tray-icon.h b/src/ui/tray-icon.h
-index b2b8644..d597b51 100644
+index b2b8644..c6e151b 100644
 --- a/src/ui/tray-icon.h
 +++ b/src/ui/tray-icon.h
 @@ -3,7 +3,9 @@
@@ -937,7 +951,7 @@ index b2b8644..d597b51 100644
      QAction *enable_auto_sync_action_;
      QAction *disable_auto_sync_action_;
      QAction *quit_action_;
-@@ -151,6 +162,40 @@ private:
+@@ -151,6 +162,41 @@ private:
      AboutDialog *about_dialog_;
      LogDirUploader *log_dir_uploader_;
      bool have_sync_errors_  = false;
@@ -969,6 +983,7 @@ index b2b8644..d597b51 100644
 +
 +    QTimer *health_timer_;
 +    qint64 last_health_check_ = 0;
++    qint64 quiet_until_ = 0;
 +    QNetworkAccessManager *probe_qnam_ = nullptr;
 +    qint64 last_probe_ = 0;
 +    QMap<QString, QString> probe_errors_; // by url
