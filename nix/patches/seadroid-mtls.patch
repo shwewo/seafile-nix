@@ -1,30 +1,3 @@
-diff --git a/app/src/main/java/com/seafile/seadroid2/account/Account.java b/app/src/main/java/com/seafile/seadroid2/account/Account.java
-index 7a548e6..fc80204 100644
---- a/app/src/main/java/com/seafile/seadroid2/account/Account.java
-+++ b/app/src/main/java/com/seafile/seadroid2/account/Account.java
-@@ -124,12 +124,18 @@ public class Account extends BaseModel implements Parcelable, Comparable<Account
-         return email;
-     }
- 
--    public void setContactEmail(String contact_email) {
--        this.contact_email = contact_email;
-+    public String getContactEmail() {
-+        if (!TextUtils.isEmpty(contact_email)) {
-+            return contact_email;
-+        }
-+        if (!TextUtils.isEmpty(email) && email.endsWith("@auth.local")) {
-+            return "";
-+        }
-+        return email;
-     }
- 
--    public String getContactEmail() {
--        return contact_email;
-+    public void setContactEmail(String contact_email) {
-+        this.contact_email = contact_email;
-     }
- 
-     public String getAvatarUrl() {
 diff --git a/app/src/main/java/com/seafile/seadroid2/account/AccountUtils.java b/app/src/main/java/com/seafile/seadroid2/account/AccountUtils.java
 index bb1c6f2..aeecb8f 100644
 --- a/app/src/main/java/com/seafile/seadroid2/account/AccountUtils.java
@@ -39,59 +12,6 @@ index bb1c6f2..aeecb8f 100644
  
          // Transfer cancellation is scoped by BackupThreadExecutor; never remove APK/service notifications here.
  
-diff --git a/app/src/main/java/com/seafile/seadroid2/account/Authenticator.java b/app/src/main/java/com/seafile/seadroid2/account/Authenticator.java
-index 51153bb..7b2496a 100644
---- a/app/src/main/java/com/seafile/seadroid2/account/Authenticator.java
-+++ b/app/src/main/java/com/seafile/seadroid2/account/Authenticator.java
-@@ -43,6 +43,10 @@ public class Authenticator extends AbstractAccountAuthenticator {
-      * Key of email in userData
-      */
-     public static final String KEY_EMAIL = "email";
-+
-+    /**
-+     * Key of contact email in userData
-+     */
-     public static final String KEY_CONTACT_EMAIL = "contact_email";
-     /**
-      * Key of name in userData
-diff --git a/app/src/main/java/com/seafile/seadroid2/account/SupportAccountManager.java b/app/src/main/java/com/seafile/seadroid2/account/SupportAccountManager.java
-index 9c83704..03de18b 100644
---- a/app/src/main/java/com/seafile/seadroid2/account/SupportAccountManager.java
-+++ b/app/src/main/java/com/seafile/seadroid2/account/SupportAccountManager.java
-@@ -148,12 +148,12 @@ public class SupportAccountManager {
-         String usageSpace = accountManager.getUserData(androidAccount, Authenticator.SPACE_USAGE);
- 
-         Account account = new Account();
--        account.setName(name);
--        account.setServer(server);
--        account.setEmail(email);
--        account.setContactEmail(contactEmail);
--        account.setAvatarUrl(avatarUrl);
--        account.setToken(token);
-+        account.name = name;
-+        account.server = server;
-+        account.email = email;
-+        account.contact_email = contactEmail;
-+        account.avatar_url = avatarUrl;
-+        account.token = token;
-         account.is_shib = isShib;
-         account.setSessionKey(sessionKey);
- 
-@@ -223,6 +223,14 @@ public class SupportAccountManager {
-         accountManager.setUserData(account, key, value);
-     }
- 
-+    public void setContactEmail(Account account, String contactEmail) {
-+        if (account == null) {
-+            return;
-+        }
-+        account.setContactEmail(contactEmail);
-+        setUserData(account.getAndroidAccount(), Authenticator.KEY_CONTACT_EMAIL, contactEmail);
-+    }
-+
-     public String getUserData(final android.accounts.Account account, final String key) {
-         return accountManager.getUserData(account, key);
-     }
 diff --git a/app/src/main/java/com/seafile/seadroid2/framework/datastore/DataStoreKeys.java b/app/src/main/java/com/seafile/seadroid2/framework/datastore/DataStoreKeys.java
 index 5dd4fce..9bed781 100644
 --- a/app/src/main/java/com/seafile/seadroid2/framework/datastore/DataStoreKeys.java
@@ -171,74 +91,6 @@ index 02dd682..952856e 100644
              // Create an ssl socket factory with our all-trusting manager
              final SSLSocketFactory sslSocketFactory = sslContext.getSocketFactory();
  
-diff --git a/app/src/main/java/com/seafile/seadroid2/provider/SeafileProvider.java b/app/src/main/java/com/seafile/seadroid2/provider/SeafileProvider.java
-index 361c3f4..652d670 100644
---- a/app/src/main/java/com/seafile/seadroid2/provider/SeafileProvider.java
-+++ b/app/src/main/java/com/seafile/seadroid2/provider/SeafileProvider.java
-@@ -49,7 +49,9 @@ import com.seafile.seadroid2.BuildConfig;
- import com.seafile.seadroid2.R;
- import com.seafile.seadroid2.SeadroidApplication;
- import com.seafile.seadroid2.account.Account;
-+import com.seafile.seadroid2.account.AccountInfo;
- import com.seafile.seadroid2.account.SupportAccountManager;
-+import com.seafile.seadroid2.ui.account.AccountService;
- import com.seafile.seadroid2.config.RepoType;
- import com.seafile.seadroid2.framework.datastore.DataManager;
- import com.seafile.seadroid2.framework.db.AppDatabase;
-@@ -75,6 +77,8 @@ import java.io.FileInputStream;
- import java.io.FileNotFoundException;
- import java.io.FileOutputStream;
- import java.io.IOException;
-+
-+import retrofit2.Response;
- import java.io.InputStream;
- import java.io.OutputStream;
- import java.util.ArrayList;
-@@ -1176,7 +1180,43 @@ public class SeafileProvider extends DocumentsProvider {
-         row.add(Root.COLUMN_ICON, R.mipmap.ic_launcher);
-         row.add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_IS_CHILD | Root.FLAG_SUPPORTS_CREATE);
-         row.add(Root.COLUMN_TITLE, account.getServerHost());
--        row.add(Root.COLUMN_SUMMARY, account.getEmail());
-+        row.add(Root.COLUMN_SUMMARY, resolveAccountSummaryEmail(account));
-+    }
-+
-+    private String resolveAccountSummaryEmail(Account account) {
-+        String contactEmail = account.getContactEmail();
-+        if (!TextUtils.isEmpty(contactEmail)) {
-+            return contactEmail;
-+        }
-+
-+        String email = account.getEmail();
-+        if (!TextUtils.isEmpty(email) && email.endsWith("@auth.local")) {
-+            String fetchedContactEmail = fetchAndCacheContactEmail(account);
-+            if (!TextUtils.isEmpty(fetchedContactEmail)) {
-+                return fetchedContactEmail;
-+            }
-+        }
-+
-+        return email;
-+    }
-+
-+    private String fetchAndCacheContactEmail(Account account) {
-+        try {
-+            Response<AccountInfo> response = HttpManager.getHttpWithAccount(account)
-+                    .execute(AccountService.class)
-+                    .getAccountInfoCall()
-+                    .execute();
-+            if (response.isSuccessful() && response.body() != null) {
-+                String contactEmail = response.body().getContactEmail();
-+                if (!TextUtils.isEmpty(contactEmail)) {
-+                    SupportAccountManager.getInstance().setContactEmail(account, contactEmail);
-+                    return contactEmail;
-+                }
-+            }
-+        } catch (IOException e) {
-+            SLogs.e(e);
-+        }
-+        return null;
-     }
- 
-     /**
 diff --git a/app/src/main/java/com/seafile/seadroid2/ssl/ClientCertKeyManager.java b/app/src/main/java/com/seafile/seadroid2/ssl/ClientCertKeyManager.java
 new file mode 100644
 index 0000000..5130230
@@ -1702,22 +1554,6 @@ index 4791f31..10fe612 100644
          @Override
          public void onReceivedSslError(WebView view, final SslErrorHandler handler, SslError error) {
              SLogs.d(TAG, "onReceivedSslError " + error.getCertificate().toString());
-diff --git a/app/src/main/java/com/seafile/seadroid2/ui/settings/SettingsFragmentViewModel.java b/app/src/main/java/com/seafile/seadroid2/ui/settings/SettingsFragmentViewModel.java
-index c2d0b9a..fd66cfc 100644
---- a/app/src/main/java/com/seafile/seadroid2/ui/settings/SettingsFragmentViewModel.java
-+++ b/app/src/main/java/com/seafile/seadroid2/ui/settings/SettingsFragmentViewModel.java
-@@ -72,6 +72,11 @@ public class SettingsFragmentViewModel extends BaseViewModel {
-                 Settings.USER_INFO.putValue(accountInfo.getName());
-                 Settings.USER_SERVER_INFO.putValue(accountInfo.getServer());
-                 Settings.SPACE_INFO.putValue(accountInfo.getSpaceUsed());
-+
-+                Account account = SupportAccountManager.getInstance().getCurrentAccount();
-+                if (account != null && !TextUtils.isEmpty(accountInfo.getContactEmail())) {
-+                    SupportAccountManager.getInstance().setContactEmail(account, accountInfo.getContactEmail());
-+                }
-             }
-         });
-     }
 diff --git a/app/src/main/java/com/seafile/seadroid2/view/webview/SeaWebViewClient.java b/app/src/main/java/com/seafile/seadroid2/view/webview/SeaWebViewClient.java
 index 7fe4958..37d084f 100644
 --- a/app/src/main/java/com/seafile/seadroid2/view/webview/SeaWebViewClient.java

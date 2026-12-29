@@ -10,9 +10,11 @@ support lives.
   the `versions` block of `flake.nix` (the only place versions live).
 - Each component gets exactly one patch, `nix/patches/<name>-mtls.patch`, applied with
   `pkgs.applyPatches` (`nix/default.nix`). It contains **only** the mTLS change.
-- One deliberate exception: `nix/patches/seafile-client-visible-errors.patch` makes the applet
-  show daemon crashes and sync errors (`extraPatches` in `nix/default.nix`). It is optional: if
-  it blocks a bump, remove it from `extraPatches` and bump anyway.
+- Two deliberate exceptions, listed in `extraPatches` in `nix/default.nix`:
+  `seafile-client-visible-errors.patch` makes the applet show daemon crashes and anything that
+  stops syncing, and `seadroid-contact-email.patch` shows the real email address instead of an
+  internal `...@auth.local` one. They are optional: if one blocks a bump, remove it from
+  `extraPatches` and bump anyway.
 - Version strings come from the pinned tag (`versionOf` in `nix/default.nix`).
 - The old `shwewo/*` forks are retired. Never add them back as inputs.
 
@@ -26,6 +28,7 @@ nix/linux.nix             # AppDir/AppImage for Seafile + SeaDrive
 nix/darwin.nix            # Seafile.app + aarch64 .pkg
 nix/android.nix           # seadroid dev shell (JDK/SDK/NDK); not a sandboxed build
 nix/patches/*-mtls.patch  # one per component, mTLS-only
+nix/tests/                # small standalone tests, run by CI before it builds the packages
 nix/fuse2/                # libfuse 2.9.9 for seadrive-fuse (nixpkgs removed fuse2);
                           # drop once seadrive-fuse supports fuse3
 scripts/darwin/bundle.sh  # makes Seafile.app relocatable (no /nix/store refs)
@@ -47,7 +50,7 @@ MAINTAINING.md            # how to bump without being a C expert; test checklist
   `reset_lws_context` frees it after destroying the old context.
 - `nix/components.nix` patches libwebsockets for both daemons: 4.5.3-4.5.8 shut OpenSSL down
   process-wide on every notification reconnect, which stops syncing and crashes the daemon.
-  Drop it once nixpkgs has libwebsockets >= 5.0.0.
+  Drop it once nixpkgs has libwebsockets >= 5.0.0, but keep `nix build .#lws-openssl-test`.
 
 ## Android
 

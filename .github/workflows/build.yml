@@ -49,6 +49,8 @@ jobs:
           .#packages.x86_64-linux.seafile-src
           .#packages.x86_64-linux.seafile-client-src
           .#packages.x86_64-linux.seadroid-src
+      - name: Test that notification reconnects don't break TLS
+        run: nix build --no-link -L .#packages.x86_64-linux.lws-openssl-test
 
   appimage:
     needs: [version, patches]
@@ -104,6 +106,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v14
       - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Test that notification reconnects don't break TLS
+        run: nix build --no-link -L .#packages.aarch64-darwin.lws-openssl-test
       - run: nix build .#packages.aarch64-darwin.seafile-pkg
       - run: |
           cp result "seafile-${VERSION}-aarch64.pkg"

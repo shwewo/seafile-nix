@@ -17,6 +17,8 @@ let
   # Deliberate exceptions to "mTLS only", each in its own file (see CLAUDE.md).
   extraPatches = {
     seafile-client = [ ./patches/seafile-client-visible-errors.patch ];
+    # Shows the real email address instead of an internal "...@auth.local" one
+    seadroid = [ ./patches/seadroid-contact-email.patch ];
   };
 
   mkSrc =
@@ -88,6 +90,8 @@ let
 
       # nix build .#patches-check       → applies every patch, builds nothing else (all platforms)
       # nix run   .#seadroid-debug-apk  → builds + drops an unsigned debug APK in $PWD (needs network at run time, see nix/android.nix)
+      # nix build .#lws-openssl-test    → checks that notification reconnects don't break TLS (all platforms)
+      inherit (components) lws-openssl-test;
       patches-check = pkgs.linkFarm "patches-check" patchedSources;
       seadroid-debug-apk = android.debugApk;
     }

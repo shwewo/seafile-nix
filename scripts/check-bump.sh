@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check whether components can be bumped to new upstream tags.
 #
-#   scripts/check-bump.sh                         check every component at its latest tag
+#   scripts/check-bump.sh                         check Seafile and Android at their latest tags
 #   scripts/check-bump.sh seafile seadroid        check some components (latest tags)
 #   scripts/check-bump.sh seafile@v9.0.23 seafile-client@v9.0.23
 #                                                 check specific tags
@@ -21,6 +21,9 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 components="seafile seafile-client seadrive-fuse seadrive-gui seadroid"
+# Checked when no component is given. SeaDrive is paused, not dropped: it can still
+# be checked by name. To include it again: default_components=$components
+default_components="seafile seafile-client seadroid"
 nix_cmd=(nix --extra-experimental-features nix-command)
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -118,6 +121,8 @@ check_one() {
     git -C "$work/src" apply "$patch"
     for h in "$repo_root/nix/patches/$comp"-*.patch; do
       [[ "$h" == "$patch" ]] && continue
+      # "seafile-*" also matches seafile-client's patches
+      [[ "$comp" == seafile && "$(basename "$h")" == seafile-client-* ]] && continue
       if git -C "$work/src" apply --check "$h" 2>/dev/null; then
         echo "OK: optional $(basename "$h") applies cleanly."
       else
@@ -201,7 +206,7 @@ for arg in "$@"; do
   esac
 done
 if [[ ${#targets[@]} -eq 0 ]]; then
-  for c in $components; do targets+=("$c "); done
+  for c in $default_components; do targets+=("$c "); done
 fi
 
 # ── run ──────────────────────────────────────────────────────────────────────
